@@ -1910,6 +1910,54 @@ export function createApp(server: SorobanRpc.Server): express.Application {
     },
   );
 
+  // GET /pauser-changes?limit&offset — paginated list of governor PauserChanged events
+  app.get(
+    "/pauser-changes",
+    async (req: Request, res: Response): Promise<void> => {
+      const limit = Math.min(Number(req.query.limit ?? 20), 100);
+      const offset = Number(req.query.offset ?? 0);
+      try {
+        const result = await pool.query(
+          `SELECT * FROM pauser_changes ORDER BY ledger DESC, id DESC LIMIT $1 OFFSET $2`,
+          [limit, offset],
+        );
+        res.json({
+          data: result.rows,
+          pagination: { limit, offset, hasMore: result.rows.length === limit },
+        });
+      } catch {
+        res.status(500).json({ error: "Internal server error" });
+      }
+    },
+  );
+
+  // GET /conviction-config-history?limit&offset&contract — paginated list of conviction voting config changes
+  app.get(
+    "/conviction-config-history",
+    async (req: Request, res: Response): Promise<void> => {
+      const limit = Math.min(Number(req.query.limit ?? 20), 100);
+      const offset = Number(req.query.offset ?? 0);
+      const contract = req.query.contract as string | undefined;
+      try {
+        let query = "SELECT * FROM conviction_config_history WHERE 1=1";
+        const params: any[] = [];
+        if (contract) {
+          params.push(contract);
+          query += ` AND contract_address = $${params.length}`;
+        }
+        query += ` ORDER BY ledger DESC, id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
+        params.push(limit, offset);
+        const result = await pool.query(query, params);
+        res.json({
+          data: result.rows,
+          pagination: { limit, offset, hasMore: result.rows.length === limit },
+        });
+      } catch {
+        res.status(500).json({ error: "Internal server error" });
+      }
+    },
+  );
+
   // GET /leaderboard/voters?limit=20&offset=0 — voters ranked by participation count
   app.get(
     "/leaderboard/voters",

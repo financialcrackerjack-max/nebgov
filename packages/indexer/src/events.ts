@@ -30,6 +30,8 @@ const TOPIC_MAP: Record<string, string> = {
   del_chsh: "DelegateChanged",
   config_updated: "ConfigUpdated",
   upgraded: "GovernorUpgraded",
+  pauser_changed: "PauserChanged",
+  admin_changed: "AdminChanged",
   // New-form (already canonical — identity mappings keep the map exhaustive)
   ProposalCreated: "ProposalCreated",
   VoteCast: "VoteCast",
@@ -45,6 +47,8 @@ const TOPIC_MAP: Record<string, string> = {
   DelegatedBySig: "DelegatedBySig",
   PermitsInvalidated: "PermitsInvalidated",
   RelayerWhitelistUpdated: "RelayerWhitelistUpdated",
+  PauserChanged: "PauserChanged",
+  AdminChanged: "AdminChanged",
   stream_created: "stream_created",
   stream_spend: "stream_spend",
   stream_batch: "stream_batch",
@@ -476,6 +480,9 @@ export async function processEvents(
             case "EffectiveThresholdChanged":
               await handleEffectiveThresholdChanged(event, topics);
               break;
+            case "PauserChanged":
+              await handlePauserChanged(event, topics);
+              break;
             default:
               break;
           }
@@ -558,6 +565,17 @@ async function handleConvictionEvent(
         [proposalId],
       );
       break;
+    case "AdminChanged": {
+      const oldAdmin = values[0] ? String(values[0]) : null;
+      const newAdmin = values[1] ? String(values[1]) : null;
+      await handleConvictionAdminChanged(event, oldAdmin, newAdmin);
+      break;
+    }
+    case "ConfigUpdated": {
+      const configData = values[0] ? (typeof values[0] === "object" ? stringifyJson(values[0]) : String(values[0])) : null;
+      await handleConvictionConfigUpdated(event, configData);
+      break;
+    }
     default:
       return;
   }
@@ -568,6 +586,8 @@ async function handleConvictionEvent(
     ConvictionUpdated: "conviction_conviction_updated",
     ProposalExecuted: "conviction_proposal_executed",
     ProposalCancelled: "conviction_proposal_cancelled",
+    AdminChanged: "conviction_admin_changed",
+    ConfigUpdated: "conviction_config_updated",
   };
   broadcast({
     type: wsTypes[eventType],
@@ -2641,6 +2661,48 @@ async function handleGovernorUpgraded(
     `INSERT INTO governor_upgrades (ledger, new_wasm_hash)
      VALUES ($1, $2)`,
     [event.ledger, hashStr],
+  );
+}
+
+async function handlePauserChanged(
+  event: SorobanRpc.Api.EventResponse,
+  topics: unknown[],
+): Promise<void> {
+  const data = scValToNative(event.value) as Record<string, unknown>;
+  const oldPauser = data.old_pauser ? String(data.old_pauser) : null;
+  const newPauser = data.new_pauser ? String(data.new_pauser) : null;
+
+  await pool.query(
+    `INSERT INTO pauser_changes (old_pauser, new_pauser, ledger)
+     VALUES ($1, $2, $3)`,
+    [oldPauser, newPauser, event.ledger],
+  );
+}
+
+async function handleConvictionAdminChanged(
+  event: SorobanRpc.Api.EventResponse,
+  oldAdmin: string | null,
+  newAdmin: string | null,
+): Promise<void> {
+  const contractId = (event as any).contractId as string;
+
+  await pool.query(
+    `INSERT INTO conviction_config_history (contract_address, event_type, old_admin, new_admin, ledger)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [contractId, "AdminChanged", oldAdmin, newAdmin, event.ledger],
+  );
+}
+
+async function handleConvictionConfigUpdated(
+  event: SorobanRpc.Api.EventResponse,
+  configData: string | null,
+): Promise<void> {
+  const contractId = (event as any).contractId as string;
+
+  await pool.query(
+    `INSERT INTO conviction_config_history (contract_address, event_type, config_data, ledger)
+     VALUES ($1, $2, $3, $4)`,
+    [contractId, "ConfigUpdated", configData, event.ledger],
   );
 }
 

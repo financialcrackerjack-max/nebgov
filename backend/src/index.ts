@@ -72,6 +72,14 @@ const relayerLimiter = rateLimit({
   message: { error: "Too many relayer requests" },
 });
 
+const authLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many authentication requests" },
+});
+
 // Middleware
 app.use(
   cors({
@@ -118,7 +126,7 @@ app.get("/health", (_req, res) => {
 app.use(globalLimiter);
 
 // Routes
-app.use("/auth", authRouter);
+app.use("/auth", authLimiter, authRouter);
 app.post("/competitions/:id/join", joinLimiter);
 app.post("/competitions/:id/leave", joinLimiter);
 app.use("/competitions", competitionsRouter);
